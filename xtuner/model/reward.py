@@ -227,9 +227,19 @@ class RewardModel(BaseModel):
             # Flash Attention 2.0 only supports torch.float16 and
             # torch.bfloat16 dtypes
             if cfg.attn_implementation == 'flash_attention_2':
-                cfg.torch_dtype = torch_dtype
+                if hasattr(cfg, "dtype"):
+                    # transformers >= 4.56: `dtype` is the replacement for `torch_dtype`
+                    cfg.dtype = torch_dtype
+                else:
+                    # transformers < 4.56: fall back to `torch_dtype`
+                    cfg.torch_dtype = torch_dtype
         elif SUPPORT_FLASH2 and cls_name in SUPPORT_FLASH_ATTN2:
-            cfg.torch_dtype = torch_dtype
+            if hasattr(cfg, "dtype"):
+                # transformers >= 4.56: `dtype` is the replacement for `torch_dtype`
+                cfg.dtype = torch_dtype
+            else:
+                # transformers < 4.56: fall back to `torch_dtype`
+                cfg.torch_dtype = torch_dtype
             cfg.attn_implementation = 'flash_attention_2'
         elif SUPPORT_FLASH1 and cls_name in SUPPORT_SDPA_ATTN:
             cfg.attn_implementation = 'sdpa'
@@ -246,7 +256,12 @@ class RewardModel(BaseModel):
             torch.cuda.is_available() and torch.cuda.is_bf16_supported()) \
             else torch.float16
 
-        cfg.torch_dtype = torch_dtype
+        if hasattr(cfg, "dtype"):
+            # transformers >= 4.56: `dtype` is the replacement for `torch_dtype`
+            cfg.dtype = torch_dtype
+        else:
+            # transformers < 4.56: fall back to `torch_dtype`
+            cfg.torch_dtype = torch_dtype
         quantization_config = cfg.quantization_config
         quantization_config.bnb_4bit_compute_dtype = torch_dtype
         quantization_config.bnb_4bit_quant_storage = torch_dtype
@@ -446,8 +461,14 @@ class RewardModel(BaseModel):
             else:
                 dtype = torch.float32
             with no_init_weights():
-                reward_model = InternLM2ForRewardModel._from_config(
-                    hf_cfg, torch_dtype=dtype)
+                try:
+                    # transformers >= 4.56: `dtype` is the replacement for `torch_dtype`
+                    reward_model = InternLM2ForRewardModel._from_config(
+                        hf_cfg, dtype=dtype)
+                except TypeError:
+                    # transformers < 4.56: `dtype` is not accepted yet
+                    reward_model = InternLM2ForRewardModel._from_config(
+                        hf_cfg, torch_dtype=dtype)
             reward_model.model.load_state_dict(self.llm.state_dict())
             reward_model.v_head.load_state_dict(self.v_head.state_dict())
             reward_model.save_pretrained(save_dir, **save_pretrained_kwargs)
